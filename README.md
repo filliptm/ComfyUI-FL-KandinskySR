@@ -8,6 +8,8 @@ One-step x2 and x4 image super-resolution for ComfyUI, powered by [Kandinsky Ima
 
 ![Kandinsky SR before and after](assets/kandinsky_sr.gif)
 
+![FL Kandinsky SR node graph](assets/workflow.png)
+
 ## Features
 
 - **x2 and x4 upscaling** - Any `IMAGE` in, any size; batches are upscaled image by image
