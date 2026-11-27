@@ -1,0 +1,22 @@
+[project]
+name = "ComfyUI-FL-KandinskySR"
+description = "Kandinsky ImageSR 2.0 one-step x2/x4 image super-resolution for ComfyUI, with automatic model download"
+version = "1.0.0"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = [
+    "huggingface_hub",
+    "safetensors>=0.4",
+]
+classifiers = [
+    "Environment :: GPU :: NVIDIA CUDA",
+]
+
+[project.urls]
+Repository = "https://github.com/filliptm/ComfyUI-FL-KandinskySR"
+"Bug Tracker" = "https://github.com/filliptm/ComfyUI-FL-KandinskySR/issues"
+
+[tool.comfy]
+PublisherId = "machinedelusions"
+DisplayName = "ComfyUI-FL-KandinskySR"
+Icon = "https://avatars.githubusercontent.com/u/55672949"
