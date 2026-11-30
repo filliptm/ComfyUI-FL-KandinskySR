@@ -21,9 +21,11 @@ from .transformer import KandinskySRTransformer
 PRECISIONS = {"bf16": torch.bfloat16, "fp32": torch.float32}
 ATTENTION_MODES = ("auto", "sdpa", "sage")
 # Calibrated one-step timesteps for creativity 0..8 (level 4 = upstream default: x2 0.15, x4 0.244).
+# 9..11 go past the calibration: x2 uses the stronger baked timesteps, x4 keeps its 0.034 spacing
+# beyond the top baked timestep, which then only lengthens the step (conditioning stays at 0.38).
 CREATIVITY_TIMESTEPS = {
-    2: (0.07, 0.086, 0.118, 0.134, 0.15, 0.18, 0.21, 0.27, 0.30),
-    4: (0.17, 0.1885, 0.207, 0.2255, 0.244, 0.278, 0.312, 0.346, 0.38),
+    2: (0.07, 0.086, 0.118, 0.134, 0.15, 0.18, 0.21, 0.27, 0.30, 0.312, 0.346, 0.38),
+    4: (0.17, 0.1885, 0.207, 0.2255, 0.244, 0.278, 0.312, 0.346, 0.38, 0.414, 0.448, 0.482),
 }
 VAE_SCALING = 0.3611  # upstream scales by scaling_factor only (no shift)
 TILE = 1024  # baked output tile; 128x128 latents
@@ -117,9 +119,11 @@ def _sync_time(device):
     return time.perf_counter()
 
 
-def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batch_size):
+def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batch_size, boost):
     factor = int(upscale_factor)
     timestep = CREATIVITY_TIMESTEPS[factor][creativity]
+    condition = min(timestep, max(model.patcher.model.baked_timesteps))
+    step = timestep * boost
     lq_tile = TILE // factor
     stride = max(1, int(lq_tile * (1.0 - overlap)))
 
@@ -169,8 +173,8 @@ def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batc
         timings.append(_sync_time(device))
         for i, lq in enumerate(latents):
             with torch.inference_mode(), _autocast(device, model.dtype):
-                prediction = patcher.model(lq, timestep).float()
-            latents[i] = (lq - timestep * prediction) / VAE_SCALING
+                prediction = patcher.model(lq, condition).float()
+            latents[i] = (lq - step * prediction) / VAE_SCALING
             pbar.update(len(chunks[i]))
             comfy.model_management.throw_exception_if_processing_interrupted()
 

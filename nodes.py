@@ -64,9 +64,9 @@ class FLKandinskySRUpscale(io.ComfyNode):
                     "creativity",
                     default=4,
                     min=0,
-                    max=8,
+                    max=11,
                     display_mode=io.NumberDisplay.slider,
-                    tooltip="Calibrated strength 0..8. 4 is the model default; lower stays closer to the input, higher invents more detail.",
+                    tooltip="Strength. 0..8 are the calibrated levels and 4 is the model default; lower stays closer to the input, higher invents more detail. 9..11 go past the calibration.",
                 ),
                 io.Float.Input(
                     "overlap",
@@ -83,10 +83,19 @@ class FLKandinskySRUpscale(io.ComfyNode):
                     max=32,
                     tooltip="Tiles encoded, denoised and decoded together. The model is compute-bound, so 1 is as fast as larger batches; each extra tile adds about 2.5 GB of VRAM.",
                 ),
+                io.Float.Input(
+                    "boost",
+                    default=1.0,
+                    min=0.0,
+                    max=2.0,
+                    step=0.05,
+                    optional=True,
+                    tooltip="Scales the correction step. 1.0 is the model's own; below blends back toward the input, above pushes sharper and invents more. Past about 1.3 it turns crunchy and overprocessed.",
+                ),
             ],
             outputs=[io.Image.Output("images")],
         )
 
     @classmethod
-    def execute(cls, model, images, upscale_factor, creativity, overlap, tile_batch_size):
-        return io.NodeOutput(upscale_images(model, images, int(upscale_factor), creativity, overlap, tile_batch_size))
+    def execute(cls, model, images, upscale_factor, creativity, overlap, tile_batch_size, boost=1.0):
+        return io.NodeOutput(upscale_images(model, images, int(upscale_factor), creativity, overlap, tile_batch_size, boost))

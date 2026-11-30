@@ -17,7 +17,7 @@ One-step x2 and x4 image super-resolution for ComfyUI, powered by [Kandinsky Ima
 - **No extra dependencies** - The transformer is reimplemented on ComfyUI's own torch and attention; Diffusers is not needed
 - **ComfyUI memory management** - The model loads and offloads through ComfyUI's model manager
 - **Seamless tiling** - 1024 px output tiles blended with boundary-aware Hanning windows, as in the reference pipeline
-- **Creativity control** - The model's nine calibrated strengths per factor
+- **Creativity control** - The model's nine calibrated strengths per factor, three stronger levels past them, and a `boost` for the correction step
 - **Optional torch.compile** - About 30% faster transformer after a short one-time compile
 
 ## Nodes
@@ -58,9 +58,10 @@ Disable `download_if_missing` to require files you placed there yourself. The fo
 ## Settings
 
 - `upscale_factor`: 4 or 2. The model was trained for both.
-- `creativity` (0 to 8, default 4): calibrated one-step strength. Lower stays closer to the input; higher invents more texture.
+- `creativity` (0 to 11, default 4): one-step strength. 0 to 8 are the calibrated levels; lower stays closer to the input, higher invents more texture. 9 to 11 go past the calibration. At x2 they use the stronger strengths baked into the checkpoint (up to 0.38) and stay natural. At x4 nothing is baked above 0.38, so they lengthen the step instead and get progressively crunchier.
 - `overlap` (default 0.25): tile overlap. More is smoother at the seams and slower.
 - `tile_batch_size` (default 1): tiles processed together. The model is compute-bound, so larger batches only add VRAM.
+- `boost` (0 to 2, default 1): scales the correction step. Below 1 blends back toward the input; above 1 pushes past the model's own estimate for more detail. Around 1.15 adds crispness, past about 1.3 it turns crunchy, and by 1.5 edges are outlined and embossed.
 - `precision`: `bf16` matches the reference; `fp32` doubles memory.
 - `attention`: `auto` follows ComfyUI's attention setting; `sdpa` and `sage` force one.
 - `torch_compile`: needs Triton (`triton-windows` on Windows).
