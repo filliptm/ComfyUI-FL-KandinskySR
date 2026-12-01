@@ -14,7 +14,6 @@ import comfy.sd
 import comfy.utils
 from comfy.ldm.modules import attention as comfy_attention
 
-from .downloader import TRANSFORMER_SHARDS
 from .transformer import KandinskySRTransformer
 
 
@@ -52,14 +51,14 @@ class KandinskySRModel:
         self.dtype = dtype
 
 
-def load_kandinsky_sr(model_dir, precision="bf16", attention="auto", torch_compile=False):
+def load_kandinsky_sr(config_path, weight_paths, vae_path, precision="bf16", attention="auto", torch_compile=False):
     dtype = PRECISIONS[precision]
-    config = json.loads((model_dir / "transformer" / "config.json").read_text())
+    config = json.loads(config_path.read_text())
     offload = comfy.model_management.unet_offload_device()
 
     state_dict = {}
-    for shard in TRANSFORMER_SHARDS:
-        state_dict.update(load_file(str(model_dir / "transformer" / shard)))
+    for path in weight_paths:
+        state_dict.update(load_file(str(path)))
     for key, value in state_dict.items():
         keep_fp32 = any(part in key for part in FP32_KEYS)
         state_dict[key] = value.to(torch.float32 if keep_fp32 else dtype)
@@ -79,7 +78,7 @@ def load_kandinsky_sr(model_dir, precision="bf16", attention="auto", torch_compi
         load_device=comfy.model_management.get_torch_device(),
         offload_device=offload,
     )
-    vae = comfy.sd.VAE(sd=comfy.utils.load_torch_file(str(model_dir / "vae" / "diffusion_pytorch_model.safetensors")))
+    vae = comfy.sd.VAE(sd=comfy.utils.load_torch_file(str(vae_path)))
     return KandinskySRModel(patcher, vae, dtype)
 
 

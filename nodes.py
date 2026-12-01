@@ -1,6 +1,6 @@
 from comfy_api.latest import io
 
-from .modules import ATTENTION_MODES, PRECISIONS, ensure_model_dir, load_kandinsky_sr, upscale_images
+from .modules import ATTENTION_MODES, OFFICIAL, PRECISIONS, PRUNED, ensure_model_files, load_kandinsky_sr, upscale_images
 
 
 KandinskySRModelIO = io.Custom("KANDINSKY_SR_MODEL")
@@ -13,19 +13,19 @@ class FLKandinskySRModelLoader(io.ComfyNode):
             node_id="FLKandinskySRModelLoader",
             display_name="FL Kandinsky SR Model Loader",
             category="FL/KandinskySR",
-            description="Load Kandinsky ImageSR 2.0 (transformer + FLUX VAE) from models/kandinsky_sr. Missing files download from Hugging Face only when this node executes.",
+            description="Load Kandinsky ImageSR 2.0 (transformer + FLUX VAE), official or pruned, from models/kandinsky_sr. Missing files download from Hugging Face only when this node executes.",
             search_aliases=["kandinsky", "super resolution", "image upscale", "sr", "upscaler"],
             inputs=[
                 io.Boolean.Input(
                     "download_if_missing",
                     default=True,
-                    tooltip="Download kandinskylab/Kandinsky-ImageSR-2.0 (10.4 GB) into models/kandinsky_sr when it is missing.",
+                    tooltip="Download the selected variant into models/kandinsky_sr when it is missing: 10.4 GB for the official model, 4.3 GB for Prune-2.7B.",
                 ),
                 io.Combo.Input(
                     "precision",
                     options=list(PRECISIONS),
                     default="bf16",
-                    tooltip="bf16 (9.8 GB VRAM) matches the reference. fp32 doubles memory for no visible gain.",
+                    tooltip="bf16 (9.8 GB of weights, 4 GB for Prune-2.7B) matches the reference. fp32 doubles memory for no visible gain.",
                 ),
                 io.Combo.Input(
                     "attention",
@@ -38,13 +38,20 @@ class FLKandinskySRModelLoader(io.ComfyNode):
                     default=False,
                     tooltip="Compile the transformer blocks with torch.compile (needs Triton; triton-windows on Windows). About 20% faster per tile after a one-time compile of roughly a minute.",
                 ),
+                io.Combo.Input(
+                    "variant",
+                    options=[OFFICIAL, PRUNED],
+                    default=OFFICIAL,
+                    optional=True,
+                    tooltip="Prune-2.7B is lvladikov's community prune of the official model (12 of 20 attention heads, half the feed-forward, distilled back from the original): 4.3 GB download, about half the weight memory, faster per tile.",
+                ),
             ],
             outputs=[KandinskySRModelIO.Output("model")],
         )
 
     @classmethod
-    def execute(cls, download_if_missing, precision, attention, torch_compile):
-        return io.NodeOutput(load_kandinsky_sr(ensure_model_dir(download_if_missing), precision, attention, torch_compile))
+    def execute(cls, download_if_missing, precision, attention, torch_compile, variant=OFFICIAL):
+        return io.NodeOutput(load_kandinsky_sr(*ensure_model_files(variant, download_if_missing), precision, attention, torch_compile))
 
 
 class FLKandinskySRUpscale(io.ComfyNode):

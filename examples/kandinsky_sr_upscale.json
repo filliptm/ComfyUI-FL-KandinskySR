@@ -33,7 +33,8 @@
         true,
         "bf16",
         "auto",
-        false
+        false,
+        "Kandinsky-ImageSR-2.0"
       ]
     },
     {

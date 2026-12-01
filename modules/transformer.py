@@ -32,16 +32,17 @@ class Modulation(nn.Module):
 
 
 class SelfAttention(nn.Module):
-    def __init__(self, channels, head_dim, attention, dtype=None, device=None):
+    def __init__(self, channels, num_heads, head_dim, attention, dtype=None, device=None):
         super().__init__()
-        self.num_heads = channels // head_dim
+        self.num_heads = num_heads
         self.attention = attention
-        self.to_query = ops.Linear(channels, channels, bias=True, dtype=dtype, device=device)
-        self.to_key = ops.Linear(channels, channels, bias=True, dtype=dtype, device=device)
-        self.to_value = ops.Linear(channels, channels, bias=True, dtype=dtype, device=device)
+        inner = num_heads * head_dim
+        self.to_query = ops.Linear(channels, inner, bias=True, dtype=dtype, device=device)
+        self.to_key = ops.Linear(channels, inner, bias=True, dtype=dtype, device=device)
+        self.to_value = ops.Linear(channels, inner, bias=True, dtype=dtype, device=device)
         self.query_norm = nn.RMSNorm(head_dim, dtype=dtype, device=device)
         self.key_norm = nn.RMSNorm(head_dim, dtype=dtype, device=device)
-        self.out_layer = ops.Linear(channels, channels, bias=True, dtype=dtype, device=device)
+        self.out_layer = ops.Linear(inner, channels, bias=True, dtype=dtype, device=device)
 
     @staticmethod
     def _rotary(x, rope):
@@ -76,17 +77,25 @@ class FeedForward(nn.Module):
 
 
 class BakedBlock(nn.Module):
-    def __init__(self, model_dim, time_dim, ff_dim, head_dim, num_timesteps, attention, dtype=None, device=None):
+    def __init__(self, model_dim, time_dim, ff_dim, num_heads, head_dim, num_timesteps, baked_modulation, attention, dtype=None, device=None):
         super().__init__()
-        self.visual_modulation = Modulation(time_dim, model_dim, 9, dtype=torch.float32, device=device)
+        # Newer checkpoints store the self-attention and feed-forward modulation per baked timestep.
+        self.baked_modulation = baked_modulation
+        if baked_modulation:
+            self.register_buffer("visual_modulation_table", torch.empty(num_timesteps, 6 * model_dim, dtype=dtype, device=device))
+        else:
+            self.visual_modulation = Modulation(time_dim, model_dim, 9, dtype=torch.float32, device=device)
         self.self_attention_norm = nn.LayerNorm(model_dim, elementwise_affine=False)
-        self.self_attention = SelfAttention(model_dim, head_dim, attention, dtype=dtype, device=device)
+        self.self_attention = SelfAttention(model_dim, num_heads, head_dim, attention, dtype=dtype, device=device)
         self.feed_forward_norm = nn.LayerNorm(model_dim, elementwise_affine=False)
         self.feed_forward = FeedForward(model_dim, ff_dim, dtype=dtype, device=device)
         self.register_buffer("xattn_bias_table", torch.zeros(num_timesteps, model_dim, dtype=torch.float32, device=device))
 
     def forward(self, x, time_embed, rope, t_index):
-        attn_params, _, ff_params = torch.chunk(self.visual_modulation(time_embed).unsqueeze(1), 3, dim=-1)
+        if self.baked_modulation:
+            attn_params, ff_params = torch.chunk(self.visual_modulation_table.index_select(0, t_index).unsqueeze(1), 2, dim=-1)
+        else:
+            attn_params, _, ff_params = torch.chunk(self.visual_modulation(time_embed).unsqueeze(1), 3, dim=-1)
 
         shift, scale, gate = torch.chunk(attn_params, 3, dim=-1)
         h = (self.self_attention_norm(x.float()) * (scale.float() + 1.0) + shift.float()).type_as(x)
@@ -148,11 +157,17 @@ class KandinskySRTransformer(nn.Module):
         self.baked_latent_size = int(config["baked_latent_size"])
         model_dim, time_dim = config["model_dim"], config["time_dim"]
         head_dim = sum(self.axes_dims)
+        # Pruned checkpoints keep fewer heads; the official config omits the count.
+        num_heads = config.get("attention_heads", model_dim // head_dim)
+        baked_modulation = config.get("baked_visual_modulation", False)
         attention = attention or comfy_attention.optimized_attention
 
         self.visual_embeddings = VisualEmbeddings(config["in_visual_dim"], model_dim, self.patch_size, dtype=dtype, device=device)
         self.visual_transformer_blocks = nn.ModuleList(
-            BakedBlock(model_dim, time_dim, config["ff_dim"], head_dim, len(self.baked_timesteps), attention, dtype=dtype, device=device)
+            BakedBlock(
+                model_dim, time_dim, config["ff_dim"], num_heads, head_dim, len(self.baked_timesteps), baked_modulation, attention,
+                dtype=dtype, device=device,
+            )
             for _ in range(config["num_visual_blocks"])
         )
         self.out_layer = OutLayer(model_dim, time_dim, config["out_visual_dim"], self.patch_size, dtype=dtype, device=device)
